@@ -27,7 +27,10 @@
  */
 
 #include "hyper_vision/devicemanager/devicemanager.h"
+#include <atomic>
 #include <chrono>
+#include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <iostream>
 #include <memory>
@@ -135,17 +138,20 @@ public:
     private_nh.param<int32_t>("imu_input_fps", imu_input_fps, 200);
     private_nh.param<bool>("enable_jpeg", enable_jpeg, false);
     private_nh.param<int32_t>("jpeg_quality", jpeg_quality, 70);
+    private_nh.param<double>("max_stamp_offset", max_stamp_offset, 1.0);
 #elif ROS2_FOUND
     this->declare_parameter<int32_t>("image_input_fps", 30);
     this->declare_parameter<int32_t>("imu_input_fps", 200);
     this->declare_parameter<bool>("enable_jpeg", false);
     this->declare_parameter<int32_t>("jpeg_quality", 70); 
+    this->declare_parameter<double>("max_stamp_offset", 1.0);
 
     image_input_fps =
         this->get_parameter("image_input_fps").get_value<int32_t>();
     imu_input_fps = this->get_parameter("imu_input_fps").get_value<int32_t>();
     enable_jpeg = this->get_parameter("enable_jpeg").get_value<bool>();
     jpeg_quality = this->get_parameter("jpeg_quality").get_value<int32_t>(); 
+    max_stamp_offset = this->get_parameter("max_stamp_offset").get_value<double>();
 #endif
     // check setting
     if (image_input_fps != 30 && image_input_fps != 15 &&
@@ -490,11 +496,55 @@ private:
     }
   }
 
+  // Per-stream state for the device timestamp sanity check.
+  struct StampGuard {
+    std::atomic<uint64_t> dropped{0};
+    std::atomic<int64_t> last_log_ns{0};
+  };
+
+  // Returns true if the device timestamp is close enough to the host clock.
+  // Frames whose stamp deviates by more than max_stamp_offset seconds are
+  // stale (left over from a previous session) or were stamped with an
+  // unsynchronised device clock; publishing them would break time alignment
+  // between camera / lidar / imu, so they are dropped (warning rate-limited).
+  bool checkStamp(double stamp_sec, const char *name, StampGuard &guard) {
+    if (max_stamp_offset <= 0.0) {
+      return true;
+    }
+    const double now_sec =
+        std::chrono::duration<double>(
+            std::chrono::system_clock::now().time_since_epoch())
+            .count();
+    const double diff = now_sec - stamp_sec;
+    if (std::isfinite(stamp_sec) && std::fabs(diff) <= max_stamp_offset) {
+      return true;
+    }
+    const uint64_t dropped = ++guard.dropped;
+    const int64_t now_ns = static_cast<int64_t>(now_sec * 1e9);
+    int64_t last = guard.last_log_ns.load();
+    if (now_ns - last >= 1000000000LL &&
+        guard.last_log_ns.compare_exchange_strong(last, now_ns)) {
+      std::fprintf(stderr,
+                   "[ms_node] WARN: drop %s frame, stamp=%.6f host=%.6f "
+                   "offset=%+.3fs exceeds max_stamp_offset=%.3fs "
+                   "(total dropped: %lu)\n",
+                   name, stamp_sec, now_sec, diff, max_stamp_offset,
+                   static_cast<unsigned long>(dropped));
+    }
+    return false;
+  }
+
   void
   pointCloudCallback(const std::shared_ptr<PointCloudT<RsPointXYZIRT>> &msgPtr,
                      const std::string &uuid) {
     (void)(uuid);
     if (msgPtr) {
+      // depth_handle uses the tail point time as the message stamp
+      if (msgPtr->size() == 0 ||
+          !checkStamp(msgPtr->points[msgPtr->size() - 1].timestamp, "lidar",
+                      lidar_guard_)) {
+        return;
+      }
       if (zero_copy) {
         depth_handle_loan(msgPtr);
       } else {
@@ -507,6 +557,9 @@ private:
                      const std::string &uuid) {
     (void)(uuid);
     if (msgPtr) {
+      if (!checkStamp(msgPtr->timestamp, "camera", image_guard_)) {
+        return;
+      }
       rgb_handle(msgPtr);
 #ifdef RK3588
       h265_handle(msgPtr);
@@ -525,6 +578,9 @@ private:
                    const std::string &uuid) {
     (void)(uuid);
     if (msgPtr) {
+      if (!checkStamp(msgPtr->timestamp, "imu", imu_guard_)) {
+        return;
+      }
       imu_handle(msgPtr);
     }
   }
@@ -1149,6 +1205,8 @@ void rgb_handle(const std::shared_ptr<robosense::lidar::ImageData> &frame) {
   int imu_input_fps = 200;
   bool enable_jpeg = false;
   int jpeg_quality = 70; 
+  double max_stamp_offset = 1.0; // seconds, <=0 disables the stamp check
+  StampGuard image_guard_, lidar_guard_, imu_guard_;
 
   // 编码相关
   int imageWidth;

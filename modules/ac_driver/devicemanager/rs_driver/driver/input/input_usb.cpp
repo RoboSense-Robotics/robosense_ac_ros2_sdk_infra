@@ -142,6 +142,29 @@ bool InputUsb::start()
     return false;
   }
 
+  // Wait for the first HID time sync (SYNC -> DELAY_RESP -> HID_RESP_DELAY) so
+  // that all streams are timestamped on the host clock, not the device's own clock.
+  {
+    const auto timeout = std::chrono::seconds(5);
+    const auto begin = std::chrono::steady_clock::now();
+    while (!_time_synced_ && !to_exit_recv_)
+    {
+      if (std::chrono::steady_clock::now() - begin >= timeout)
+      {
+        RS_WARNING << "Wait for device time sync timeout, timestamps may be inconsistent!" << RS_REND;
+        break;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    if (_time_synced_)
+    {
+      RS_INFOL << "Device time sync done in "
+               << std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now() - begin).count()
+               << " ms" << RS_REND;
+    }
+  }
+
   if(imuStreamStart() == false)
   {
     RS_ERROR << "Imu stream start failed!" << RS_REND;
@@ -598,6 +621,7 @@ bool InputUsb::imuStreamInit()
   }
 
   to_exit_recv_ = false;
+  _time_synced_ = false;
   recv_thread_ = std::thread(std::bind(&InputUsb::recvPacket, this));
 
   std::this_thread::sleep_for(std::chrono::microseconds(50));
@@ -647,6 +671,7 @@ void InputUsb::recvPacket()
         case HID_RESP_DELAY:
         {
           // RS_DEBUG << "ptp success!" << RS_REND;
+          _time_synced_ = true;
         }
         break;
 

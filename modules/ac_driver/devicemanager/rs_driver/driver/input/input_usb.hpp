@@ -34,6 +34,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <rs_driver/driver/input/input.hpp>
 
 #include <sstream>
+#include <atomic>
 
 #ifdef _WIN32
 #define WIN32
@@ -147,6 +148,9 @@ private:
   int _hid_intface_num;
   int _hid_endpoint_in_num;
   int _hid_endpoint_out_num;
+
+  // set by recv thread once the first HID time sync (HID_RESP_DELAY) completes
+  std::atomic<bool> _time_synced_{false};
 
   int _width = 640;
   int _height = 480;
