@@ -139,12 +139,14 @@ public:
     private_nh.param<bool>("enable_jpeg", enable_jpeg, false);
     private_nh.param<int32_t>("jpeg_quality", jpeg_quality, 70);
     private_nh.param<double>("max_stamp_offset", max_stamp_offset, 1.0);
+    private_nh.param<bool>("debug_image_header", debug_image_header, false);
 #elif ROS2_FOUND
     this->declare_parameter<int32_t>("image_input_fps", 30);
     this->declare_parameter<int32_t>("imu_input_fps", 200);
     this->declare_parameter<bool>("enable_jpeg", false);
     this->declare_parameter<int32_t>("jpeg_quality", 70); 
     this->declare_parameter<double>("max_stamp_offset", 1.0);
+    this->declare_parameter<bool>("debug_image_header", false);
 
     image_input_fps =
         this->get_parameter("image_input_fps").get_value<int32_t>();
@@ -152,6 +154,7 @@ public:
     enable_jpeg = this->get_parameter("enable_jpeg").get_value<bool>();
     jpeg_quality = this->get_parameter("jpeg_quality").get_value<int32_t>(); 
     max_stamp_offset = this->get_parameter("max_stamp_offset").get_value<double>();
+    debug_image_header = this->get_parameter("debug_image_header").get_value<bool>();
 #endif
     // check setting
     if (image_input_fps != 30 && image_input_fps != 15 &&
@@ -392,6 +395,7 @@ cudaMemcpy(d_map_data, map.data, max_height * max_width * 2 * sizeof(int16_t), c
         std::bind(&MSPublisher::imuCallback, this, std::placeholders::_1,
                   std::placeholders::_2));
 
+    device_manager_ptr->setDebugImageHeader(debug_image_header);
     bool isSuccess =
         device_manager_ptr->init(image_input_fps, imu_input_fps, false);
     if (!isSuccess) {
@@ -1205,6 +1209,7 @@ void rgb_handle(const std::shared_ptr<robosense::lidar::ImageData> &frame) {
   int imu_input_fps = 200;
   bool enable_jpeg = false;
   int jpeg_quality = 70; 
+  bool debug_image_header = false; // dump first image packets' header bytes/timestamp
   double max_stamp_offset = 1.0; // seconds, <=0 disables the stamp check
   StampGuard image_guard_, lidar_guard_, imu_guard_;
 

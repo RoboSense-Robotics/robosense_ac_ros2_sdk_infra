@@ -237,6 +237,7 @@ struct RSDecoderParam  ///< LiDAR decoder parameter
   bool dense_points = false;     ///< true: discard NAN points; false: reserve NAN points
   bool ts_first_point = false;   ///< true: time-stamp point cloud with the first point; false: with the last point;
   bool wait_for_difop = true;    ///< true: start sending point cloud until receive difop packet
+  bool debug_image_header = false; ///< true: dump the first bytes/timestamp of the first image packets (AC1 only)
   RSTransformParam transform_param; ///< Used to transform points
 
   ///< Theses parameters are only for mechanical Lidars.

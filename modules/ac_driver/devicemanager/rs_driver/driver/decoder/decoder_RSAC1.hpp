@@ -33,6 +33,10 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #pragma once
 
 #include <rs_driver/driver/decoder/decoder.hpp>
+#include <atomic>
+#include <cstdio>
+#include <ctime>
+#include <iomanip>
 
 #define POINT_WIDTH_NUMS            96
 #define POINT_HEIGHT_NUMS           288
@@ -111,6 +115,35 @@ inline void DecoderRSAC1<T_PointCloud>::decodeImagePkt(const uint8_t* packet, si
       memcpy(&this->imageDataPtr_->timestamp, packet + 4, 8);
       memcpy(&this->imageDataPtr_->width, packet + 12, 4);
       memcpy(&this->imageDataPtr_->height,  packet + 16, 4);
+
+      if (this->param_.debug_image_header)
+      {
+        // Dump only the first few image packets after start-up
+        static std::atomic<int> dumped{0};
+        if (dumped.load() < 5 && dumped.fetch_add(1) < 5)
+        {
+          char hex[32 * 3 + 1] = {0};
+          size_t n = size < 32 ? size : 32;
+          for (size_t i = 0; i < n; i++)
+          {
+            snprintf(hex + i * 3, 4, "%02X ", packet[i]);
+          }
+          uint64_t raw_u64 = 0;
+          memcpy(&raw_u64, packet + 4, 8);
+          struct timespec host;
+          clock_gettime(CLOCK_REALTIME, &host);
+          RS_INFOL << "[debug_image_header] pkt_size=" << size
+                   << " first32=[" << hex << "]" << RS_REND;
+          RS_INFOL << "[debug_image_header] ts bytes[4..12) as double=" << std::fixed
+                   << std::setprecision(9) << this->imageDataPtr_->timestamp
+                   << " as uint64=" << raw_u64
+                   << " | host CLOCK_REALTIME=" << host.tv_sec << "." << std::setw(9)
+                   << std::setfill('0') << host.tv_nsec << std::setfill(' ')
+                   << " | fmt=" << this->imageDataPtr_->frame_format
+                   << " w=" << this->imageDataPtr_->width
+                   << " h=" << this->imageDataPtr_->height << RS_REND;
+        }
+      }
 
       this->imageDataPtr_->state = true;
       this->cb_image_data_();

@@ -223,6 +223,7 @@ int DeviceManager::openDevice(const std::string &device_uuid) {
   driverParam.input_param.image_format =
     robosense::lidar::FRAME_FORMAT_RGB24; // 设置为RGB24/NV12/BGR24
 #endif
+  driverParam.decoder_param.debug_image_header = _debug_image_header;
   driverParam.input_param.device_uuid = iterMap->second.uuid;
   driverParam.input_param.image_fps = _image_input_fps;
   driverParam.input_param.imu_fps = _imu_input_fps;

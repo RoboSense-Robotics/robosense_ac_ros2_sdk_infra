@@ -105,6 +105,10 @@ public:
   bool init(const int image_input_fps = 30, const int imu_input_fps = 200,
             const bool isEnableDebug = false);
 
+  // Dump the header bytes / parsed timestamp of the first image packets (debug).
+  // Must be called before openDevice().
+  void setDebugImageHeader(bool enable) { _debug_image_header = enable; }
+
   int stop();
 
   int openDevice(const std::string &device_uuid);
@@ -162,6 +166,7 @@ private:
   std::map<std::string, DeviceInfoItem> _devices_map;
 
   bool _enable_debug;
+  bool _debug_image_header = false;
   std::atomic<bool> _is_stoping_;
 
   int _image_input_fps; 
